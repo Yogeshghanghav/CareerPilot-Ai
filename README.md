@@ -1,4 +1,4 @@
-# 🚀 CareerPilot AI — Smart Job Application Tracker
+# CareerPilot AI — Smart Job Application Tracker
 
 A full-stack job application tracker built for students and developers. Track applications, store your resume on S3, and use Gemini AI to get resume match scores and improvement suggestions.
 
@@ -357,7 +357,7 @@ Key Features:
 ✓ Responsive design
 
 Best regards,
-[Your Name]
+Yogesh Ghanghav
 ```
 
 ---
