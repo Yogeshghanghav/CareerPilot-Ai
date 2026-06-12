@@ -1,0 +1,29 @@
+{
+  "name": "careerpilot-ai-backend",
+  "version": "1.0.0",
+  "description": "CareerPilot AI - Backend Lambda Functions",
+  "main": "lambda/auth.js",
+  "scripts": {
+    "package": "zip -r deployment.zip lambda/ node_modules/ -x '*.DS_Store'",
+    "test": "node -e \"console.log('Lambda functions ready for deployment');\""
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1067.0",
+    "@aws-sdk/lib-dynamodb": "^3.1067.0",
+    "@google/generative-ai": "^0.24.1",
+    "aws-sdk": "^2.1693.0",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.1.1",
+    "uuid": "^9.0.1"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
+}

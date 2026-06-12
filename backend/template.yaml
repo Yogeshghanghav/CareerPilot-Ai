@@ -1,0 +1,231 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: CareerPilot AI - Smart Job Application Tracker
+
+Globals:
+  Function:
+    Runtime: nodejs18.x
+    Timeout: 30
+    MemorySize: 256
+    Environment:
+      Variables:
+        USERS_TABLE: !Ref UsersTable
+        APPLICATIONS_TABLE: !Ref ApplicationsTable
+        RESUME_BUCKET: !Ref ResumeBucket
+        JWT_SECRET: !Ref JwtSecret
+        GEMINI_API_KEY: !Ref GeminiApiKey
+        FRONTEND_URL: !Ref FrontendUrl
+  Api:
+    Cors:
+      AllowMethods: "'OPTIONS,GET,POST,PUT,DELETE'"
+      AllowHeaders: "'Content-Type,Authorization'"
+      AllowOrigin: !Sub "'${FrontendUrl}'"
+
+Parameters:
+  JwtSecret:
+    Type: String
+    NoEcho: true
+    Description: Secret key for JWT signing (min 32 chars)
+  GeminiApiKey:
+    Type: String
+    NoEcho: true
+    Description: Google Gemini API key
+  FrontendUrl:
+    Type: String
+    Default: '*'
+    Description: Frontend URL for CORS (e.g. https://yourdomain.com)
+
+Resources:
+  # ── API Gateway ──────────────────────────────────────────────────────────────
+  CareerPilotApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Auth:
+        DefaultAuthorizer: JwtAuthorizer
+        Authorizers:
+          JwtAuthorizer:
+            FunctionArn: !GetAtt AuthFunction.Arn
+            Identity:
+              Header: Authorization
+        AddDefaultAuthorizerToCorsPreflight: false
+
+  # ── Lambda Functions ─────────────────────────────────────────────────────────
+  AuthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: careerpilot-auth
+      Handler: lambda/auth.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
+      Events:
+        Register:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CareerPilotApi
+            Path: /auth/register
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        Login:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CareerPilotApi
+            Path: /auth/login
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        GetProfile:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CareerPilotApi
+            Path: /auth/profile
+            Method: GET
+        UpdateProfile:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CareerPilotApi
+            Path: /auth/profile
+            Method: PUT
+
+  ApplicationsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: careerpilot-applications
+      Handler: lambda/applications.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ApplicationsTable
+      Events:
+        ListCreate:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CareerPilotApi
+            Path: /applications
+            Method: ANY
+        SingleApp:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CareerPilotApi
+            Path: /applications/{applicationId}
+            Method: ANY
+
+  ResumeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: careerpilot-resume
+      Handler: lambda/resume.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
+        - S3CrudPolicy:
+            BucketName: !Ref ResumeBucket
+      Events:
+        UploadUrl:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CareerPilotApi
+            Path: /resume/upload-url
+            Method: POST
+        Confirm:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CareerPilotApi
+            Path: /resume/confirm
+            Method: POST
+        GetResume:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CareerPilotApi
+            Path: /resume
+            Method: GET
+        DeleteResume:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CareerPilotApi
+            Path: /resume
+            Method: DELETE
+
+  AiAnalyzerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: careerpilot-ai-analyzer
+      Handler: lambda/aiAnalyzer.handler
+      Timeout: 60
+      Events:
+        Analyze:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CareerPilotApi
+            Path: /ai/analyze
+            Method: POST
+
+  # ── DynamoDB Tables ──────────────────────────────────────────────────────────
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: CareerPilot-Users
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: email
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: email-index
+          KeySchema:
+            - AttributeName: email
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  ApplicationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: CareerPilot-Applications
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: applicationId
+          AttributeType: S
+        - AttributeName: userId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: applicationId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: userId-index
+          KeySchema:
+            - AttributeName: userId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  # ── S3 Bucket ─────────────────────────────────────────────────────────────────
+  ResumeBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'careerpilot-resumes-${AWS::AccountId}'
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ['*']
+            AllowedMethods: [GET, PUT]
+            AllowedOrigins: ['*']
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteOldVersions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway endpoint URL
+    Value: !Sub 'https://${CareerPilotApi}.execute-api.${AWS::Region}.amazonaws.com/prod'
+  ResumeBucketName:
+    Description: S3 Bucket for resumes
+    Value: !Ref ResumeBucket
